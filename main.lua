@@ -1,6 +1,8 @@
 -- Ball object
 local startX = 620
 local startY = 200
+local startX = 400
+local startY = 550
 
 local ball = {
     x = startX,
@@ -8,8 +10,13 @@ local ball = {
     vx = 0,
     vy = 0,
     radius = 8,
-    friction = 0.99
+    friction = 0.99,
 }
+local balls = {
+    { x = startX, y = startY, vx = 0, vy = 0, radius = 8, friction = 0.99 },
+    { x = startX, y = startY, vx = 0, vy = 0, radius = 8, friction = 0.99 }
+}
+local ball = balls[1]
 
 local hole = {
     x = 640,
@@ -24,6 +31,11 @@ local aimLength = 50
 local sinking = false
 local sinkTime = 0
 local sinkDuration = 2.5  -- seconds to sink
+
+-- Multiplayer state
+local currentPlayer = 1
+local strokes = {0, 0}
+local waitingForStop = false
 
 -- Course walls as line segments
 local walls = {
@@ -139,6 +151,21 @@ function love.update(dt)
         end
     end
 
+    -- Switch turns when ball stops moving
+    if waitingForStop and ball.vx == 0 and ball.vy == 0 and not sinking then
+        currentPlayer = (currentPlayer == 1) and 2 or 1
+        ball = balls[currentPlayer]
+        waitingForStop = false
+        
+        -- Add to start only if it's the player's first turn (0 strokes recorded)
+        if strokes[currentPlayer] == 0 then
+            ball.x = startX
+            ball.y = startY
+        end
+        aimAngle = -math.pi / 2
+        aimLength = 50
+    end
+
     -- Aim controls while the ball is stopped
     if ball.vx == 0 and ball.vy == 0 and not sinking then
         if love.keyboard.isDown("left") then
@@ -160,9 +187,19 @@ function love.update(dt)
         ball.y = startY
         ball.vx = 0
         ball.vy = 0
+        for i = 1, 2 do
+            balls[i].x = startX
+            balls[i].y = startY
+            balls[i].vx = 0
+            balls[i].vy = 0
+        end
+        ball = balls[1]
         aimAngle = -math.pi / 2
         aimLength = 50
         sinking = false
+        currentPlayer = 1
+        strokes = {0, 0}
+        waitingForStop = false
     end
 end
 
@@ -174,9 +211,19 @@ function love.keypressed(key)
             ball.y = startY
             ball.vx = 0
             ball.vy = 0
+            for i = 1, 2 do
+                balls[i].x = startX
+                balls[i].y = startY
+                balls[i].vx = 0
+                balls[i].vy = 0
+            end
+            ball = balls[1]
             aimAngle = -math.pi / 2
             aimLength = 50
             sinking = false
+            currentPlayer = 1
+            strokes = {0, 0}
+            waitingForStop = false
         elseif ball.vx == 0 and ball.vy == 0 then
             local minPower = 0.48
             local maxPower = 8
@@ -184,6 +231,8 @@ function love.keypressed(key)
             local power = minPower + normalized * (maxPower - minPower)
             ball.vx = math.cos(aimAngle) * power
             ball.vy = math.sin(aimAngle) * power
+            strokes[currentPlayer] = strokes[currentPlayer] + 1
+            waitingForStop = true
         end
     end
 end
@@ -218,9 +267,23 @@ function love.draw()
     love.graphics.setColor(0, 0, 0)
     love.graphics.circle("fill", hole.x, hole.y, hole.radius)
 
-    -- Draw ball
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.circle("fill", ball.x, ball.y, ball.radius)
+    -- Draw both balls
+    for i = 1, 2 do
+        local visible = true
+        -- Hide Player 2 until Player 1's first turn is complete
+        if i == 2 and currentPlayer == 1 and strokes[2] == 0 then
+            visible = false
+        end
+
+        if visible then
+            if i == 1 then
+                love.graphics.setColor(1, 1, 1) -- Player 1 is White
+            else
+                love.graphics.setColor(1, 1, 0) -- Player 2 is Yellow
+            end
+            love.graphics.circle("fill", balls[i].x, balls[i].y, balls[i].radius)
+        end
+    end
     
     -- Draw arrow (aim direction)
     if ball.vx == 0 and ball.vy == 0 and not sinking then
@@ -256,6 +319,8 @@ function love.draw()
     love.graphics.print("LEFT/RIGHT to aim, UP/DOWN to change length, SPACE to hit", 10, 10)
     love.graphics.print("Press R to reset", 10, 30)
     love.graphics.print(string.format("Length: %.0f", aimLength), 10, 50)
+    love.graphics.print(string.format("Player %d's Turn | Length: %.0f", currentPlayer, aimLength), 10, 50)
+    love.graphics.print(string.format("Strokes - P1: %d  P2: %d", strokes[1], strokes[2]), 10, 70)
 
     -- Draw goal message
     if sinking then
@@ -263,6 +328,7 @@ function love.draw()
         love.graphics.rectangle("fill", 0, 260, 800, 80)
         love.graphics.setColor(1, 1, 1)
         love.graphics.printf("GOAL!", 0, 280, 800, "center")
+        love.graphics.printf("PLAYER " .. currentPlayer .. " SINKS IT!", 0, 280, 800, "center")
         love.graphics.printf("Press SPACE to play again", 0, 310, 800, "center")
     end
 end
